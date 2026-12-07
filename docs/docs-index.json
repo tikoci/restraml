@@ -1,6 +1,6 @@
 {
   "format": "restraml-docs-index@1",
-  "generatedAt": "2026-11-28T03:30:43.545Z",
+  "generatedAt": "2026-12-07T13:03:58.156Z",
   "rootPath": "docs",
   "latestVersion": "7.26beta8",
   "latestStableVersion": "7.25.2",
@@ -541,6 +541,19 @@
           "dirs": []
         }
       ]
+    },
+    {
+      "name": "7.26rc1",
+      "path": "docs/7.26rc1",
+      "type": "dir",
+      "files": [
+        {
+          "name": "app.json",
+          "path": "docs/7.26rc1/app.json",
+          "type": "file"
+        }
+      ],
+      "dirs": []
     },
     {
       "name": "7.26beta1",
