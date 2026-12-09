@@ -1,6 +1,6 @@
 {
   "format": "restraml-docs-index@1",
-  "generatedAt": "2026-12-09T17:40:28.118Z",
+  "generatedAt": "2026-12-09T17:40:32.795Z",
   "rootPath": "docs",
   "latestVersion": "7.26beta8",
   "latestStableVersion": "7.25.3",
@@ -550,6 +550,16 @@
         {
           "name": "app.json",
           "path": "docs/7.26rc2/app.json",
+          "type": "file"
+        },
+        {
+          "name": "routeros-app-yaml-schema.json",
+          "path": "docs/7.26rc2/routeros-app-yaml-schema.json",
+          "type": "file"
+        },
+        {
+          "name": "routeros-app-yaml-store-schema.json",
+          "path": "docs/7.26rc2/routeros-app-yaml-store-schema.json",
           "type": "file"
         }
       ],
