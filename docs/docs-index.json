@@ -1,6 +1,6 @@
 {
   "format": "restraml-docs-index@1",
-  "generatedAt": "2026-12-09T17:40:32.795Z",
+  "generatedAt": "2026-12-09T17:42:21.983Z",
   "rootPath": "docs",
   "latestVersion": "7.26beta8",
   "latestStableVersion": "7.25.3",
@@ -553,6 +553,21 @@
           "type": "file"
         },
         {
+          "name": "deep-inspect.json",
+          "path": "docs/7.26rc2/deep-inspect.json",
+          "type": "file"
+        },
+        {
+          "name": "inspect.json",
+          "path": "docs/7.26rc2/inspect.json",
+          "type": "file"
+        },
+        {
+          "name": "openapi.json",
+          "path": "docs/7.26rc2/openapi.json",
+          "type": "file"
+        },
+        {
           "name": "routeros-app-yaml-schema.json",
           "path": "docs/7.26rc2/routeros-app-yaml-schema.json",
           "type": "file"
@@ -560,6 +575,11 @@
         {
           "name": "routeros-app-yaml-store-schema.json",
           "path": "docs/7.26rc2/routeros-app-yaml-store-schema.json",
+          "type": "file"
+        },
+        {
+          "name": "schema.raml",
+          "path": "docs/7.26rc2/schema.raml",
           "type": "file"
         }
       ],
