@@ -135,7 +135,7 @@
             },
             "container_name": {
               "type": "string",
-              "description": "Container name shown in the `/container` menu. Also used in file paths."
+              "description": "Accepted but ignored (checked on RouterOS 7.24.8, 7.25.3 and 7.26rc2). The `/container` name comes from the /app and service keys: `app-<app>` for a single service, `app-<app>-<service>` when there are several. It does not set the hostname either"
             },
             "hostname": {
               "type": "string",
@@ -347,7 +347,7 @@
             },
             "configs": {
               "type": "array",
-              "description": "Config file mappings",
+              "description": "Config file mounts. Each `source` must match a top-level `configs` key",
               "items": {
                 "type": "object",
                 "required": [
@@ -357,10 +357,12 @@
                 "additionalProperties": false,
                 "properties": {
                   "source": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Top-level `configs` key name"
                   },
                   "target": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Absolute path inside the container"
                   },
                   "mode": {
                     "type": [
@@ -380,7 +382,7 @@
                 "on-failure",
                 "unless-stopped"
               ],
-              "description": "Restart policy of the container"
+              "description": "Accepted but not applied: every value, and no key, leaves `/container restart-policy=no`. /app restarts the service itself about 10 seconds after it exits, whatever the exit status (checked on RouterOS 7.24.8, 7.25.3 and 7.26rc2)"
             },
             "depends_on": {
               "oneOf": [
@@ -495,14 +497,16 @@
                             "integer",
                             "string"
                           ],
-                          "pattern": "^[0-9]+$"
+                          "pattern": "^[0-9]+$",
+                          "description": "Soft limit"
                         },
                         "hard": {
                           "type": [
                             "integer",
                             "string"
                           ],
-                          "pattern": "^[0-9]+$"
+                          "pattern": "^[0-9]+$",
+                          "description": "Hard limit"
                         }
                       }
                     },
@@ -524,13 +528,16 @@
                   "additionalProperties": false,
                   "properties": {
                     "context": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Build context: a directory or URL"
                     },
                     "dockerfile": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Dockerfile path, relative to `context`"
                     },
                     "args": {
-                      "type": "object"
+                      "type": "object",
+                      "description": "Build arguments, as a map of name to value"
                     }
                   }
                 },
@@ -561,23 +568,28 @@
                     {
                       "type": "string"
                     }
-                  ]
+                  ],
+                  "description": "Command run inside the container; the check passes on exit code 0 (sets /container healthcheck-cmd=). A list starting with `CMD` (the command and its arguments) or `CMD-SHELL` (one shell command line), or a single string"
                 },
                 "interval": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "Time between checks, for example `30s` (sets /container healthcheck-interval=, default 30s)"
                 },
                 "timeout": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "How long one check may run, for example `10s` (sets /container healthcheck-timeout=, default 30s)"
                 },
                 "retries": {
                   "type": [
                     "integer",
                     "string"
                   ],
-                  "pattern": "^[0-9]+$"
+                  "pattern": "^[0-9]+$",
+                  "description": "Consecutive failed checks before the container is unhealthy (sets /container healthcheck-retries=, default 3)"
                 },
                 "start_period": {
-                  "type": "string"
+                  "type": "string",
+                  "description": "Startup time before failed checks count, for example `60s` (sets /container healthcheck-start-period=, default 0)"
                 },
                 "start_interval": {
                   "type": "string",
@@ -670,10 +682,12 @@
           "additionalProperties": false,
           "properties": {
             "name": {
-              "type": "string"
+              "type": "string",
+              "description": "Network name on the router"
             },
             "external": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Reference a pre-existing network rather than creating one"
             }
           }
         }
