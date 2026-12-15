@@ -340,14 +340,15 @@ describe("routeros-app-yaml-schema (editor only)", () => {
   });
 });
 
-// Editors show `description` as hover text, so every named property carries one (#108)
-function propertyDescriptions(node: unknown, path = "", out = new Map<string, unknown>()) {
+// Editors show `description` as hover text, so every named property carries one (#108).
+// Every occurrence is kept: two branches (oneOf, anyOf) can define the same path.
+function propertyDescriptions(node: unknown, path = "", out: [string, unknown][] = []) {
   if (Array.isArray(node)) {
     for (const item of node) propertyDescriptions(item, path, out);
   } else if (node && typeof node === "object") {
     const n = node as Record<string, unknown>;
     for (const [key, value] of Object.entries((n.properties ?? {}) as Record<string, { description?: unknown }>)) {
-      out.set(`${path}.${key}`, value.description);
+      out.push([`${path}.${key}`, value.description]);
       propertyDescriptions(value, `${path}.${key}`, out);
     }
     for (const value of Object.values((n.patternProperties ?? {}) as Record<string, unknown>)) {
@@ -360,14 +361,13 @@ function propertyDescriptions(node: unknown, path = "", out = new Map<string, un
 
 describe("routeros-app-yaml-schema descriptions", () => {
   test.each(Object.entries(schemas))("every property in %s has a description", (_variant, schema) => {
-    const missing = [...propertyDescriptions(schema)].filter(([, d]) => typeof d !== "string" || d === "");
+    const missing = propertyDescriptions(schema).filter(([, d]) => typeof d !== "string" || d.trim() === "");
     expect(missing.map(([path]) => path)).toEqual([]);
   });
 
   test("both variants describe the same properties", () => {
-    expect([...propertyDescriptions(schemas.editor).keys()].sort()).toEqual(
-      [...propertyDescriptions(schemas.strict).keys()].sort()
-    );
+    const paths = (schema: object) => [...new Set(propertyDescriptions(schema).map(([path]) => path))].sort();
+    expect(paths(schemas.editor)).toEqual(paths(schemas.strict));
   });
 });
 
