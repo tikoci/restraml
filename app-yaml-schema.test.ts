@@ -136,6 +136,27 @@ const privilegedIgnored: [string, string][] = [
   ["an object", "privileged: {}"],
 ];
 
+// healthcheck start_interval and disable (#129), checked on CHR 7.26rc2 (x86) by enabling each
+// app and reading /container. true and 'true' set healthcheck-cmd=""; false keeps the check;
+// start_interval: 3s sets healthcheck-start-interval=3s.
+const healthcheckWith = (extra: string) =>
+  serviceWith(`healthcheck:\n      test: ["CMD", "true"]\n      ${extra}`);
+
+const healthcheckHonored: [string, string][] = [
+  ["start_interval", "start_interval: 3s"],
+  ["re-emitted start_interval", "start_interval: '3s'"],
+  ["disable true", "disable: true"],
+  ["disable quoted 'true'", "disable: 'true'"],
+  ["disable false", "disable: false"],
+  ["disable quoted 'false'", "disable: 'false'"],
+];
+
+// RouterOS accepts these but leaves the check on (healthcheck-cmd=CMD,true)
+const healthcheckDisableIgnored: [string, string][] = [
+  ["yes", "disable: yes"],
+  ["1", "disable: 1"],
+];
+
 // Port mappings, checked on CHR 7.26beta8 (x86) through /app/add and the resulting
 // firewall-redirects / dst-nat rules.
 function portsWith(...ports: unknown[]) {
@@ -230,6 +251,20 @@ for (const [variant, schema] of Object.entries(schemas)) {
 
     test.each(privilegedIgnored)("rejects privileged %s (RouterOS silently leaves it unprivileged)", (_label, fragment) => {
       expect(validate(serviceWith(fragment))).toBe(false);
+    });
+
+    test.each(healthcheckHonored)("accepts healthcheck %s", (_label, fragment) => {
+      const ok = validate(healthcheckWith(fragment));
+      expect(validate.errors ?? []).toEqual([]);
+      expect(ok).toBe(true);
+    });
+
+    test.each(healthcheckDisableIgnored)("rejects healthcheck disable: %s (RouterOS silently keeps the check)", (_label, fragment) => {
+      expect(validate(healthcheckWith(fragment))).toBe(false);
+    });
+
+    test("rejects an unknown healthcheck key", () => {
+      expect(validate(healthcheckWith("start_intervall: 3s"))).toBe(false);
     });
 
     test.each(portsAccepted)("accepts port %j", (port) => {
@@ -339,6 +374,15 @@ describe("published per-version schemas (backfilled to long-term)", () => {
     const keys = await serviceKeys(version);
     expect(keys).toContain("dns");
     expect(keys).toContain("privileged");
+  });
+
+  // healthcheck start_interval and disable (#129) behave the same on CHR 7.24.8 and 7.26rc2,
+  // so every version back to long-term has them, with no version gate
+  test.each(["7.24", "7.24.8", "7.25.3", "7.26rc2"])("%s has healthcheck start_interval and disable", async (version) => {
+    const s = await Bun.file(join(repoRoot, "docs", version, "routeros-app-yaml-schema.json")).json();
+    const keys = Object.keys(s.properties.services.patternProperties["^[a-zA-Z0-9_-]+$"].properties.healthcheck.properties);
+    expect(keys).toContain("start_interval");
+    expect(keys).toContain("disable");
   });
 });
 
