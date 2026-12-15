@@ -578,6 +578,23 @@
                 },
                 "start_period": {
                   "type": "string"
+                },
+                "start_interval": {
+                  "type": "string",
+                  "description": "Interval between checks during `start_period`, for example `3s` (sets /container healthcheck-start-interval=, default 5s)"
+                },
+                "disable": {
+                  "description": "Turn the health check off, including one built into the image (sets /container healthcheck-cmd=\"\"). Only `true` is honored; `yes`, `1` and other values silently leave the check on",
+                  "type": [
+                    "boolean",
+                    "string"
+                  ],
+                  "enum": [
+                    true,
+                    false,
+                    "true",
+                    "false"
+                  ]
                 }
               }
             },

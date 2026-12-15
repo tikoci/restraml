@@ -273,7 +273,11 @@ long-form `ports` `target`/`published`, `ulimits`) and string/number/boolean/nul
 of `*.latest.json` taken when that version was built, and `tikapp.html` validates against the copy
 for the selected version, so a fix to `latest` alone leaves the editor wrong for every version
 already published. When a fix covers a RouterOS feature those versions have, regenerate them, but
-only back to the **current long-term** release (older versions stay as published). Backfill only
+only back to the **current long-term** release (older versions stay as published). Betas and RCs
+of a line that already has a stable release are superseded and also stay as published: 7.25beta3
+through 7.25rc3 are skipped once 7.25 is out, and their `app.json` is `[]`, so a regeneration
+would not validate any built-in app anyway. Prereleases of the line still in testing (7.26betaN,
+7.26rcN while 7.26 is unreleased) are backfilled. Backfill only
 for something the schema missed, and only from the release whose notes introduced the feature: a
 7.26beta8 feature found later is backfilled to 7.26beta8 and newer, never further. The generator copies
 all of `*.latest.json` into every version it builds, including new releases on older lines (the
