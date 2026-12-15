@@ -327,7 +327,7 @@
                 "on-failure",
                 "unless-stopped"
               ],
-              "description": "Not passed on to the container: with any value, or none, `/container restart-policy` stays `no`. /app itself restarts a service about 10 seconds after it exits (status 0 and 1 tested) and starts every enabled /app at boot, so every value behaves like `always`; `\"no\"` and `on-failure` are not honored (checked on RouterOS 7.24.8, 7.25.3 and 7.26rc2)"
+              "description": "Not passed on to the container. On x86 CHR 7.24.8, 7.25.3 and 7.26rc2, all four values and no key gave the same result: generated containers kept `restart-policy=no`, /app itself restarted services about 10 seconds after they exited with status 0 or 1, and enabled apps came back after a reboot. `\"no\"` did not stop either"
             },
             "depends_on": {
               "oneOf": [
