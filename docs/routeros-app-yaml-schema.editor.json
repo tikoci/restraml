@@ -126,7 +126,7 @@
             },
             "container_name": {
               "type": "string",
-              "description": "Container name shown in the `/container` menu; also used as the base for file paths"
+              "description": "Accepted but ignored (checked on RouterOS 7.24.8, 7.25.3 and 7.26rc2). The `/container` name comes from the /app and service keys: `app-<app>` for a single service, `app-<app>-<service>` when there are several. It does not set the hostname either"
             },
             "hostname": {
               "type": "string",
@@ -252,7 +252,7 @@
                   },
                   "target": {
                     "type": "string",
-                    "description": "Absolute path inside the container"
+                    "description": "Mount path inside the container"
                   },
                   "mode": {
                     "type": ["integer", "string"],
@@ -264,7 +264,7 @@
             "restart": {
               "type": "string",
               "enum": ["no", "always", "on-failure", "unless-stopped"],
-              "description": "Restart policy of the container"
+              "description": "Not passed on to the container. On x86 CHR 7.24.8, 7.25.3 and 7.26rc2, all four values and no key gave the same result: generated containers kept `restart-policy=no`, /app itself restarted services about 10 seconds after they exited with status 0 or 1, and enabled apps came back after a reboot. `\"no\"` did not stop either"
             },
             "depends_on": {
               "oneOf": [
@@ -321,8 +321,8 @@
                       "required": ["soft", "hard"],
                       "additionalProperties": false,
                       "properties": {
-                        "soft": {"type": ["integer", "string"]},
-                        "hard": {"type": ["integer", "string"]}
+                        "soft": {"type": ["integer", "string"], "description": "Soft limit"},
+                        "hard": {"type": ["integer", "string"], "description": "Hard limit"}
                       }
                     },
                     {"type": ["integer", "string"]}
@@ -336,9 +336,9 @@
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
-                    "context": {"type": "string"},
-                    "dockerfile": {"type": "string"},
-                    "args": {"type": "object"}
+                    "context": {"type": "string", "description": "Source location for the build"},
+                    "dockerfile": {"type": "string", "description": "Path to the Dockerfile"},
+                    "args": {"type": "object", "description": "Build arguments, as a map of name to value"}
                   }
                 },
                 {"type": "string"}
@@ -354,15 +354,16 @@
                   "oneOf": [
                     {"type": "array", "items": {"type": ["string", "number", "boolean", "null"]}},
                     {"type": "string"}
-                  ]
+                  ],
+                  "description": "Command run inside the container; the check passes on exit code 0 (sets /container healthcheck-cmd=). A list starting with `CMD` (the command and its arguments) or `CMD-SHELL` (one shell command line), or a single string"
                 },
-                "interval": {"type": "string"},
-                "timeout": {"type": "string"},
-                "retries": {"type": ["integer", "string"]},
-                "start_period": {"type": "string"},
+                "interval": {"type": "string", "description": "Time between checks, for example `30s` (sets /container healthcheck-interval=). When omitted, RouterOS uses the image's value if it has one, else 30s"},
+                "timeout": {"type": "string", "description": "How long one check may run, for example `10s` (sets /container healthcheck-timeout=). When omitted, RouterOS uses the image's value if it has one, else 30s"},
+                "retries": {"type": ["integer", "string"], "description": "Consecutive failed checks before the container is unhealthy (sets /container healthcheck-retries=). When omitted, RouterOS uses the image's value if it has one, else 3"},
+                "start_period": {"type": "string", "description": "Startup time before failed checks count, for example `60s` (sets /container healthcheck-start-period=). When omitted, RouterOS uses the image's value if it has one, else 0"},
                 "start_interval": {
                   "type": "string",
-                  "description": "Interval between checks during `start_period`, for example `3s` (sets /container healthcheck-start-interval=, default 5s)"
+                  "description": "Interval between checks during `start_period`, for example `3s` (sets /container healthcheck-start-interval=). When omitted, RouterOS uses the image's value if it has one, else 5s"
                 },
                 "disable": {
                   "description": "Turn the health check off, including one built into the image (sets /container healthcheck-cmd=\"\"). Only `true` is honored; `yes`, `1` and other values silently leave the check on",
