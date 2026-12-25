@@ -538,6 +538,22 @@ describe("_onClose / _onError — error propagation to pending commands", () => 
     expect((api as any).pending.size).toBe(0);
   });
 
+  test("_onClose discards a partially received sentence so a reconnect starts clean", async () => {
+    const api = new RosAPI("127.0.0.1", 8728, "admin", "");
+    // Connection 1 ends after a complete word ("!re") but before the sentence terminator
+    (api as any)._onData(encodeSentence(["!re"]).slice(0, -1));
+    expect((api as any).recvBuf.length).toBeGreaterThan(0);
+    (api as any)._onClose();
+    expect((api as any).recvBuf.length).toBe(0);
+
+    // Connection 2: its login reply must resolve its own command
+    const { promise } = makePending(api, "t1");
+    (api as any)._onData(encodeSentence(["!done", ".tag=t1"]));
+    const result = await promise;
+    expect(result.re.length).toBe(0);
+    expect((api as any).recvBuf.length).toBe(0);
+  });
+
   test("_onClose sets connected to false", () => {
     const api = new RosAPI("127.0.0.1", 8728, "admin", "");
     (api as any).connected = true;

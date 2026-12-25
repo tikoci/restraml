@@ -232,6 +232,7 @@ class RosAPI {
 
   private async _doConnect(): Promise<void> {
     const self = this;
+    this.recvBuf = new Uint8Array(0); // never carry bytes over from a previous connection
     const readyPromise = Promise.withResolvers<void>();
     // Prevent unhandled rejection if Bun.connect() rejects before readyPromise is awaited
     readyPromise.promise.catch(() => {});
@@ -622,6 +623,9 @@ class RosAPI {
   // ── Connection event handlers ──
 
   private _onClose(): void {
+    // Bytes of an unfinished sentence belong to the dead connection; drop them so a
+    // reconnect parses its own replies from a clean buffer.
+    this.recvBuf = new Uint8Array(0);
     const err = new RosError("Connection closed", RosErrorCode.CONNRESET);
     for (const [tag, cmd] of this.pending) {
       cmd.reject(err);
