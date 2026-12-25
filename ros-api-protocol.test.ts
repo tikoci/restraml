@@ -443,9 +443,6 @@ describe("_onData — byte-level parsing", () => {
     // The implementation keeps incomplete word bytes in recvBuf across _onData calls.
     // Delivering just the 1-byte length prefix leaves an incomplete word in recvBuf;
     // the rest of the sentence arrives in a second call and completes normally.
-    // Note: delivering a complete word without the null terminator does NOT work because
-    // the `words` accumulator is local to each _parseSentences() call — this matches
-    // real TCP behaviour where RouterOS sends each sentence in one write().
     const api = new RosAPI("127.0.0.1", 8728, "admin", "");
     const { promise } = makePending(api, "t1");
     const bytes = encodeSentence(["!done", ".tag=t1", "=ret=hello"]);
@@ -455,6 +452,22 @@ describe("_onData — byte-level parsing", () => {
 
     const result = await promise;
     expect(result.done.ret).toBe("hello");
+  });
+
+  test("sentence split between words across chunks is not dropped (every split position)", async () => {
+    const words = ["!re", ".tag=t1", "=.id=*1", "=comment=h\u00e9llo"];
+    const bytes = encodeSentence(words);
+    for (let split = 1; split < bytes.length; split++) {
+      const api = new RosAPI("127.0.0.1", 8728, "admin", "");
+      const seen: any[] = [];
+      (api as any)._routeSentence = (s: any) => seen.push(s);
+      (api as any)._onData(bytes.slice(0, split));
+      (api as any)._onData(bytes.slice(split));
+      expect(seen).toEqual([
+        { type: "!re", tag: "t1", data: { ".id": "*1", comment: "h\u00e9llo" } },
+      ]);
+      expect((api as any).recvBuf.length).toBe(0);
+    }
   });
 
   test("two sentences in one chunk are both processed", async () => {

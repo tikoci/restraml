@@ -501,6 +501,9 @@ class RosAPI {
 
   private _parseSentences(): void {
     let offset = 0;
+    // Only bytes of COMPLETE sentences may be discarded: `words` is local, so an
+    // in-progress sentence must be re-parsed from its first word once the rest arrives.
+    let sentenceStart = 0;
     const words: string[] = [];
 
     while (offset < this.recvBuf.length) {
@@ -516,6 +519,7 @@ class RosAPI {
           words.length = 0;
         }
         offset += prefixLen;
+        sentenceStart = offset;
         continue;
       }
 
@@ -530,8 +534,8 @@ class RosAPI {
     }
 
     // Keep unprocessed bytes
-    if (offset > 0) {
-      this.recvBuf = this.recvBuf.slice(offset);
+    if (sentenceStart > 0) {
+      this.recvBuf = this.recvBuf.slice(sentenceStart);
     }
   }
 
