@@ -341,6 +341,38 @@ contract consumed by `tikoci/rosetta` (SQL/RAG import). Before changing the emit
   fields until the P2 merge task lands.
 - Consumers that need completion-enriched data read `deep-inspect.*.json`, **not** `inspect.json`.
 
+### enrich-openapi.ts — Descriptions and Manual Links from rosetta
+Runs in every schema build, on the freshly generated `openapi.json`, against `ros-help.db` from
+rosetta's latest release. It fills argument descriptions, `externalDocs` on operations, and the
+top-level `tags` list (a manual page's title and link per tag, where one matches). It changes nothing else.
+
+- **DB contract.** It reads `cliref_trees`, `cliref_pages`, `cliref_entries`, `cliref_fields`,
+  `pages`, `properties`, and `commands` (`page_id` picks the `externalDocs` page). Don't add a
+  dependency on other tables; `command_versions` in particular changes shape between DB versions.
+- **Description order.** (1) the CLI Reference tree for the schema's minor version (betas and RCs
+  too); if it has none, the next newer tree, so 7.23 and older read the oldest one; if there is no
+  newer tree either, the default, so 7.27beta1 reads 7.26 until rosetta has a 7.27 tree; (2) newer
+  trees, the default (newest) first, only where the first tree has the field, left it blank, and the text is
+  listed for the same type; (3) prose `properties` of the matched manual page. Two different texts for
+  one field count as none.
+- **Version note.** Text from a manual of another minor version ends with
+  `_From the RouterOS 7.26 manual._`. No note means the manual matches the schema.
+- **Commands and menus.** Only `add`, `set` and `reset` take the menu's field descriptions, plus the few
+  arguments in `SHARED_MENU_ARGS`, such as `user` of `/container/shell`. Any other command uses its own entry: `ssid` of `/interface/wireless/wps-client` is a filter, not the
+  interface's setting. Prose is keyed by page, so `print` takes it only from a `print ...` section.
+  The same goes for a GET's response: `deep-inspect.ts` fills it with the arguments of RouterOS's
+  `get` (`value-name`, `number`, ...), not the menu's properties, so menu text would be wrong there.
+- **Floors.** The run exits 2 and writes nothing, so the build fails before publishing, when fewer
+  than `MIN_DESCRIBED_SHARE` of the eligible arguments have a description
+  (`MIN_DESCRIBED_SHARE_OLD` for schemas older than every tree) or fewer than
+  `MIN_EXTERNAL_DOCS_SHARE` of the operations have `externalDocs`. Which arguments are eligible
+  depends on the schema only (`isEligibleArg`): keep it that way, or lost DB rows shrink the
+  denominator and hide the loss, as in #132. The floors catch a broad loss, not one menu's. On a
+  failure, compare the DB with the previous rosetta release (`--dry-run` with each) before touching
+  a floor.
+- **Re-enriching a published version** means dispatching its build workflow. Running the script on a
+  published `openapi.json` puts new text in front of the descriptions already there.
+
 ### Native API Wire Protocol (`ros-api-protocol.ts`)
 - Vendored from `tikoci/tiktui`. Zero external dependencies. Fully functional binary protocol.
 - Exports: `RosAPI`, `RosError`, `RosErrorCode`, `Sentence`, `CommandResult`
@@ -926,6 +958,8 @@ manually, dispatch `auto.yaml` via `workflow_dispatch` with no inputs. Alternati
      `qemu-system-x86_64` — that's the binary name). Also install `qemu-utils` for `qemu-img`.
    - **Wait loop times out (5 min)**: CHR didn't boot — check `/tmp/qemu.log` in CI output for
      QEMU errors. Most likely KVM is unavailable or the image is corrupt.
+   - **"Documentation coverage collapsed" in the enrich step**: rosetta's latest DB lost descriptions
+     or page links. See "enrich-openapi.ts" above; fix it in rosetta rather than lowering the floor.
    - **`rosver` output is empty**: The `bun rest2raml.js --version` step's output parsing failed;
      check the `xargs` command in the `connection-check` step
 
