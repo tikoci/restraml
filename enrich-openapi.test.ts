@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, describe, test, expect } from "bun:test";
+import { afterAll, beforeAll, describe, test, expect, setDefaultTimeout } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,6 +22,9 @@ import {
   HUB_PAGE_THRESHOLD,
   CMD_NAMES,
 } from "./enrich-openapi";
+
+// The CLI tests start a process each, which can pass Bun's 5 s default on a busy machine.
+setDefaultTimeout(30_000);
 
 // ── oaPathToRouterOsDir ────────────────────────────────────────────────────
 
@@ -299,6 +302,25 @@ describe("absolutizeLinks", () => {
     }
   });
 
+  test("leaves a link it can't resolve alone and still rewrites the next one", () => {
+    expect(absolutizeLinks('[x](<//[> "Title") [b](./docs/b/)', `${site}/docs/`, page)).toBe(
+      `[x](<//[> "Title") [b](${site}/docs/b/)`,
+    );
+  });
+
+  test("leaves escaped destinations, code spans and fenced code alone", () => {
+    for (const markdown of [
+      "[x](./docs/a_\\(b\\)/)",
+      "`[x](./docs/a/)` and ``[`x`](./docs/a/)``",
+      '```md\n[x](./docs/a/ "Title")\n```',
+    ]) {
+      expect(absolutizeLinks(markdown, `${site}/docs/`, page)).toBe(markdown);
+    }
+    expect(absolutizeLinks('`a` [`x`](./docs/a/ "say \\"hi\\"") `b`', `${site}/docs/`, page)).toBe(
+      `\`a\` [\`x\`](${site}/docs/a/ "say \\"hi\\"") \`b\``,
+    );
+  });
+
   test("leaves absolute links and plain text alone, and rewrites every link", () => {
     const wiki = "[GLOB](https://en.wikipedia.org/wiki/Glob_(programming)) (./docs/x) [m](mailto:a@b.c)";
     expect(absolutizeLinks(wiki, `${site}/docs/`, page)).toBe(wiki);
@@ -449,6 +471,20 @@ describe("createClirefLookup", () => {
   test("generic commands do not get menu properties, reset does", () => {
     expect(found("print", "interval")).toBeNull();
     expect(found("reset", "interval")).toBe("7.25: Menu interval.");
+  });
+
+  test("other commands get a menu property only where the meaning was checked", () => {
+    const fields: Field[] = [
+      ["7.25", "container", "user", "string", "Process user."],
+      ["7.25", "container", "cmd", "string", "Replaces the default command."],
+      ["7.25", "interface/wireless", "ssid", "string", "Network name."],
+    ];
+    const { lookup } = createClirefLookup(createDb(":memory:", fields), "7.25");
+    expect(lookup("container", "run", "user")?.text).toBe("Process user.");
+    expect(lookup("container", "run", "cmd")?.text).toBe("Replaces the default command.");
+    expect(lookup("container", "shell", "user")?.text).toBe("Process user.");
+    expect(lookup("container", "shell", "cmd")).toBeNull();
+    expect(lookup("interface/wireless", "wps-client", "ssid")).toBeNull();
   });
 
   test("read-only fields are not arguments", () => {

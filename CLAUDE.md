@@ -357,8 +357,8 @@ top-level `tags` list (a manual page's title and link per tag, where one matches
   one field count as none.
 - **Version note.** Text from a manual of another minor version ends with
   `_From the RouterOS 7.26 manual._`. No note means the manual matches the schema.
-- **Commands and menus.** Only `add`, `set` and `reset` take the menu's field descriptions. Any other
-  command uses its own entry: `ssid` of `/interface/wireless/wps-client` is a filter, not the
+- **Commands and menus.** Only `add`, `set` and `reset` take the menu's field descriptions, plus the few
+  arguments in `SHARED_MENU_ARGS`, such as `user` of `/container/shell`. Any other command uses its own entry: `ssid` of `/interface/wireless/wps-client` is a filter, not the
   interface's setting. Prose is keyed by page, so `print` takes it only from a `print ...` section.
   The same goes for a GET's response: `deep-inspect.ts` fills it with the arguments of RouterOS's
   `get` (`value-name`, `number`, ...), not the menu's properties, so menu text would be wrong there.

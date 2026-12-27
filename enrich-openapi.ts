@@ -303,12 +303,23 @@ export function operationTarget(oaPath: string, method: string): { menu: string;
 }
 
 /**
- * Whether a command's arguments are the menu's own properties, so the menu's field
- * describes them. `reset` takes property names. Other commands may reuse a name with
- * another meaning: `ssid` of /interface/wireless/wps-client filters access points.
+ * Arguments of other commands that mean the same as the menu's property of that name.
+ * Add one only after comparing the two. Left out: `cmd` of /container/shell, which runs
+ * in a started container and does not replace the image's default command.
  */
-export function takesMenuProperties(command: string): boolean {
-  return command === "add" || command === "set" || command === "reset";
+export const SHARED_MENU_ARGS: Record<string, string[]> = {
+  "container/run": ["cmd", "entrypoint", "user", "workdir"],
+  "container/shell": ["user", "workdir"],
+};
+
+/**
+ * Whether a command's argument is the menu's own property, so the menu's field describes
+ * it. `reset` takes property names. Other commands may reuse a name with another meaning:
+ * `ssid` of /interface/wireless/wps-client filters access points.
+ */
+export function takesMenuProperty(menu: string, command: string, name: string): boolean {
+  if (command === "add" || command === "set" || command === "reset") return true;
+  return SHARED_MENU_ARGS[`${menu}/${command}`]?.includes(name) ?? false;
 }
 
 /** Whether an argument counts for the described floor. Must not depend on the DB. */
@@ -346,24 +357,34 @@ export function pickTree(trees: ManualTree[], rosVersion: string): ManualTree {
 }
 
 /**
- * An inline Markdown link from `](` to the end of its destination, which is either in
- * angle brackets or bare with balanced parentheses. A title may follow it.
+ * Code (skipped: it holds no links), or an inline Markdown link from `](` to the end of
+ * its destination, which is in angle brackets or bare with balanced parentheses. A title
+ * may follow. Not a full Markdown parser: a destination with a backslash escape or
+ * nested parentheses doesn't match, so it stays as it is.
  */
-const LINK_DESTINATION =
-  /(\]\(\s*)(?:<([^<>\n]+)>|((?:[^\s()<>]|\([^\s()]*\))+))(?=(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\))/g;
+const CODE_OR_LINK = new RegExp(
+  [
+    /(?<!`)(?<ticks>`+)(?!`)[\s\S]*?(?<!`)\k<ticks>(?!`)/,
+    /(?<open>\]\(\s*)(?:<(?<bracketed>[^<>\\\n]+)>|(?<bare>(?:[^\s()<>\\]|\([^\s()\\]*\))+))(?=(?:\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?\s*\))/,
+  ].map((r) => r.source).join("|"),
+  "g",
+);
 
 /**
  * Make a CLI Reference description's relative links absolute. The default tree writes
  * them from the site root (`./docs/storage/`), versioned trees from their own base URL
- * (`./storage/`), and some point at the page's raw Markdown copy (`.md`).
+ * (`./storage/`), and some point at the page's raw Markdown copy (`.md`). A link that
+ * can't be resolved stays as it is: one bad link must not stop a build.
  */
 export function absolutizeLinks(markdown: string, treeBaseUrl: string, pageUrl: string): string {
-  return markdown.replace(LINK_DESTINATION, (link, open: string, bracketed?: string, bare?: string) => {
-    const target = bracketed ?? bare ?? "";
-    if (/^[a-z][a-z0-9+.-]*:/i.test(target)) return link;
+  return markdown.replace(CODE_OR_LINK, (match, ...rest) => {
+    const { open, bracketed, bare } = rest.at(-1) as Record<string, string | undefined>;
+    const target = bracketed ?? bare;
+    if (!target || /^[a-z][a-z0-9+.-]*:/i.test(target)) return match;
     let base = treeBaseUrl;
     if (target.startsWith("#")) base = pageUrl;
     else if (/^(\.?\/)?docs\//.test(target)) base = new URL("/", treeBaseUrl).href;
+    if (!URL.canParse(target, base)) return match;
     const url = new URL(target, base);
     url.pathname = url.pathname.replace(/\.md$/, "");
     return open + (bracketed ? `<${url.href}>` : url.href);
@@ -456,7 +477,7 @@ export function createClirefLookup(db: Database, rosVersion: string) {
       const commandPath = menu ? `${menu}/${command}` : command;
       return (
         lookupKey(`${commandPath} ${name}`) ??
-        (takesMenuProperties(command) ? lookupKey(`${menu} ${name}`) : null)
+        (takesMenuProperty(menu, command, name) ? lookupKey(`${menu} ${name}`) : null)
       );
     },
   };
