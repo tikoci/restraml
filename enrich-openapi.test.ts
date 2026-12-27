@@ -285,6 +285,20 @@ describe("absolutizeLinks", () => {
     expect(absolutizeLinks("[type](#type)", `${site}/docs/7.25/`, page)).toBe(`[type](${page}#type)`);
   });
 
+  test("rewrites only the destination of links with angle brackets, a title or parentheses", () => {
+    const links = (markdown: string) => absolutizeLinks(markdown, `${site}/docs/`, page);
+    expect(links("[a](<./docs/a/>)")).toBe(`[a](<${site}/docs/a/>)`);
+    expect(links("[a](<./docs/a b/>)")).toBe(`[a](<${site}/docs/a%20b/>)`);
+    expect(links('[a](./docs/a/ "Title") [b](./docs/b.md \'B\')')).toBe(
+      `[a](${site}/docs/a/ "Title") [b](${site}/docs/b 'B')`,
+    );
+    expect(links('[a](<./docs/a/> "Title")')).toBe(`[a](<${site}/docs/a/> "Title")`);
+    expect(links("[a](./docs/a_(b)/)")).toBe(`[a](${site}/docs/a_(b)/)`);
+    for (const absolute of ["[a](<https://a.b/c>)", '[a](https://a.b/c "Title")']) {
+      expect(links(absolute)).toBe(absolute);
+    }
+  });
+
   test("leaves absolute links and plain text alone, and rewrites every link", () => {
     const wiki = "[GLOB](https://en.wikipedia.org/wiki/Glob_(programming)) (./docs/x) [m](mailto:a@b.c)";
     expect(absolutizeLinks(wiki, `${site}/docs/`, page)).toBe(wiki);
@@ -536,6 +550,19 @@ describe("enrich-openapi.ts run", () => {
     expect(args("/ip/pool/monitor")["next-pool"].description).toStartWith("Prose next pool.");
     expect(args("/ip/pool/print")["next-pool"].description).toBeUndefined();
     expect(args("/ip/pool/print").detail.description).toStartWith("Prose detail.");
+  });
+
+  test("a GET's response does not get menu descriptions", async () => {
+    // The names are the arguments of RouterOS's `get`, as deep-inspect.ts writes them.
+    const numbered: Field[] = [...FIELDS, ["7.25", "ip/pool", "number", "num", "Menu number."]];
+    const properties = { "value-name": property(), number: property() };
+    const get = {
+      responses: { "200": { content: { "application/json": { schema: { type: "array", items: { type: "object", properties } } } } } },
+    };
+    const paths = { ...schema.paths, "/ip/pool": { ...schema.paths["/ip/pool"], get } };
+    const { code, output } = await run("get", numbered, [], { ...schema, paths });
+    expect(code).toBe(0);
+    expect(output.paths["/ip/pool"].get.responses).toEqual(get.responses);
   });
 
   test("a collapse in descriptions fails the run and writes nothing", async () => {

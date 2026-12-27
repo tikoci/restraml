@@ -346,18 +346,27 @@ export function pickTree(trees: ManualTree[], rosVersion: string): ManualTree {
 }
 
 /**
+ * An inline Markdown link from `](` to the end of its destination, which is either in
+ * angle brackets or bare with balanced parentheses. A title may follow it.
+ */
+const LINK_DESTINATION =
+  /(\]\(\s*)(?:<([^<>\n]+)>|((?:[^\s()<>]|\([^\s()]*\))+))(?=(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\))/g;
+
+/**
  * Make a CLI Reference description's relative links absolute. The default tree writes
  * them from the site root (`./docs/storage/`), versioned trees from their own base URL
  * (`./storage/`), and some point at the page's raw Markdown copy (`.md`).
  */
 export function absolutizeLinks(markdown: string, treeBaseUrl: string, pageUrl: string): string {
-  return markdown.replace(/\]\((?![a-z][a-z0-9+.-]*:)([^()\s]+)\)/gi, (_link, target: string) => {
+  return markdown.replace(LINK_DESTINATION, (link, open: string, bracketed?: string, bare?: string) => {
+    const target = bracketed ?? bare ?? "";
+    if (/^[a-z][a-z0-9+.-]*:/i.test(target)) return link;
     let base = treeBaseUrl;
     if (target.startsWith("#")) base = pageUrl;
     else if (/^(\.?\/)?docs\//.test(target)) base = new URL("/", treeBaseUrl).href;
     const url = new URL(target, base);
     url.pathname = url.pathname.replace(/\.md$/, "");
-    return `](${url.href})`;
+    return open + (bracketed ? `<${url.href}>` : url.href);
   });
 }
 
@@ -798,6 +807,9 @@ async function main() {
         const respContent = resp200.content as Record<string, unknown>;
         const jsonResp = respContent["application/json"] as Record<string, unknown> | undefined;
         if (jsonResp?.schema) {
+          // No menu descriptions here: deep-inspect.ts fills a GET's response with the
+          // arguments of RouterOS's `get` (`value-name`, `number`), not the menu's
+          // properties, and a menu field called `number` is something else.
           enrichSchemaProperties(jsonResp.schema as Record<string, unknown>, ctx);
         }
       }
