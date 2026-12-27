@@ -341,6 +341,32 @@ contract consumed by `tikoci/rosetta` (SQL/RAG import). Before changing the emit
   fields until the P2 merge task lands.
 - Consumers that need completion-enriched data read `deep-inspect.*.json`, **not** `inspect.json`.
 
+### enrich-openapi.ts — Descriptions and Manual Links from rosetta
+Runs in every schema build, on the freshly generated `openapi.json`, against `ros-help.db` from
+rosetta's latest release. It fills argument descriptions and `externalDocs`, and changes nothing else.
+
+- **DB contract.** It reads `cliref_trees`, `cliref_pages`, `cliref_entries`, `cliref_fields`,
+  `pages`, `properties`, and `commands` (`page_id` picks the `externalDocs` page). Don't add a
+  dependency on other tables; `command_versions` in particular changes shape between DB versions.
+- **Description order.** (1) the CLI Reference tree for the schema's minor version (betas and RCs
+  too), the next newer tree if it has none, so 7.23 and older read the oldest tree; (2) the default
+  (newest) tree, only where the first tree has the field, left it blank, and the type is the same;
+  (3) prose `properties` of the matched manual page. In a tree, the command's own field
+  (`ip/pool/check`) comes before the menu's (`ip/pool`). Two different texts for one field count as none.
+- **Version note.** Text from a manual of another minor version ends with
+  `_From the RouterOS 7.26 manual._`. No note means the manual matches the schema.
+- **Generic commands** (`print`, `export`, `monitor`, ... in `CMD_NAMES`, except `reset`) don't take
+  the menu's descriptions: `print interval=` is a refresh rate, not a property of the menu. Prose is
+  keyed by page and documents some of these commands, so there only `print` is skipped.
+- **Floors.** The run exits 2 and writes nothing, so the build fails before publishing, when fewer
+  than `MIN_DESCRIBED_SHARE` of the eligible arguments have a description or fewer than
+  `MIN_EXTERNAL_DOCS_SHARE` of the operations have `externalDocs`. Which arguments are eligible
+  depends on the schema only (`isEligibleArg`): keep it that way, or lost DB rows shrink the
+  denominator and hide the loss, as in #132. On a failure, compare the DB with the previous rosetta
+  release (`--dry-run` with each) before touching a floor.
+- **Re-enriching a published version** means dispatching its build workflow. Running the script on a
+  published `openapi.json` puts new text in front of the descriptions already there.
+
 ### Native API Wire Protocol (`ros-api-protocol.ts`)
 - Vendored from `tikoci/tiktui`. Zero external dependencies. Fully functional binary protocol.
 - Exports: `RosAPI`, `RosError`, `RosErrorCode`, `Sentence`, `CommandResult`
@@ -926,6 +952,8 @@ manually, dispatch `auto.yaml` via `workflow_dispatch` with no inputs. Alternati
      `qemu-system-x86_64` — that's the binary name). Also install `qemu-utils` for `qemu-img`.
    - **Wait loop times out (5 min)**: CHR didn't boot — check `/tmp/qemu.log` in CI output for
      QEMU errors. Most likely KVM is unavailable or the image is corrupt.
+   - **"Documentation coverage collapsed" in the enrich step**: rosetta's latest DB lost descriptions
+     or page links. See "enrich-openapi.ts" above; fix it in rosetta rather than lowering the floor.
    - **`rosver` output is empty**: The `bun rest2raml.js --version` step's output parsing failed;
      check the `xargs` command in the `connection-check` step
 
