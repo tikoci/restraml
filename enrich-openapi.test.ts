@@ -248,6 +248,9 @@ describe("isEligibleArg", () => {
     expect(isEligibleArg("add", "address")).toBe(true);
     expect(isEligibleArg("reset", "address")).toBe(true);
     expect(isEligibleArg("ping", "count")).toBe(true);
+    expect(isEligibleArg("fetch", "url")).toBe(true);
+    expect(isEligibleArg("import", "file-name")).toBe(true);
+    expect(isEligibleArg("monitor", "once")).toBe(false);
     expect(isEligibleArg("print", "interval")).toBe(false);
     expect(isEligibleArg("add", "comment")).toBe(false);
     expect(isEligibleArg("set", "numbers")).toBe(false);
@@ -322,10 +325,14 @@ describe("pickTree", () => {
 
 // ── CLI Reference lookup and the whole run, on a small rosetta-shaped DB ───
 
+/** Manual version, base path under /docs/, is_default */
+type Tree = [version: string, base: string, isDefault: number];
+const DEFAULT_TREES: Tree[] = [["7.25", "7.25/", 0], ["7.26", "", 1]];
+
 type Field = [version: string, path: string, name: string, type: string, text: string, kind?: string];
 
 /** Only the tables and columns the script reads. No command_versions: it must not be needed. */
-function createDb(path: string, fields: Field[]): Database {
+function createDb(path: string, fields: Field[], trees = DEFAULT_TREES): Database {
   const db = new Database(path, { create: true });
   db.run("CREATE TABLE pages (id INTEGER PRIMARY KEY, title TEXT, url TEXT)");
   db.run("CREATE TABLE properties (page_id INTEGER, name TEXT, type TEXT, default_val TEXT, description TEXT, section TEXT, sort_order INTEGER)");
@@ -335,8 +342,8 @@ function createDb(path: string, fields: Field[]): Database {
   db.run("CREATE TABLE cliref_entries (id INTEGER PRIMARY KEY, page_id INTEGER, source_path TEXT)");
   db.run("CREATE TABLE cliref_fields (entry_id INTEGER, field_kind TEXT, name TEXT, raw_type TEXT, description_markdown TEXT)");
   const site = "https://manual.mikrotik.com/docs/";
-  for (const [version, base] of [["7.25", `${site}7.25/`], ["7.26", site]]) {
-    db.run("INSERT INTO cliref_trees VALUES (?, ?, ?)", [version, base, version === "7.26" ? 1 : 0]);
+  for (const [version, base, isDefault] of trees) {
+    db.run("INSERT INTO cliref_trees VALUES (?, ?, ?)", [version, `${site}${base}`, isDefault]);
   }
   // One entry per field, so a repeated field sits in two entries as in the real data.
   fields.forEach(([version, path, name, type, text, kind], i) => {
@@ -363,6 +370,10 @@ const FIELDS: Field[] = [
   ["7.25", "ip/pool", "used", "num", "Read-only text.", "Read-only Argument"],
   ["7.25", "ip/pool", "interval", "time", "Menu interval."],
   ["7.25", "ip/pool/check", "name", "string", "Command name text."],
+  ["7.25", "ip/pool/check", "interval", "time", ""],
+  ["7.25", "ip/pool", "chip", "enum (a)", ""],
+  ["7.26", "ip/pool", "chip", "enum (a)", ""],
+  ["7.26", "ip/pool", "chip", "enum (b)", "Text for b."],
 ];
 
 describe("createClirefLookup", () => {
@@ -378,9 +389,10 @@ describe("createClirefLookup", () => {
     expect(createClirefLookup(db, "7.26rc4").lookup("ip/pool", "set", "name")?.text).toBe("New name text.");
   });
 
-  test("a command's own field wins over the menu's, which fills its gaps", () => {
+  test("a command uses its own field, never the menu's field of the same name", () => {
     expect(found("check", "name")).toBe("7.25: Command name text.");
-    expect(found("check", "interval")).toBe("7.25: Menu interval.");
+    expect(found("check", "interval")).toBeNull();
+    expect(found("check", "ranges")).toBeNull();
   });
 
   test("the default tree fills a blank field of the same type", () => {
@@ -391,6 +403,33 @@ describe("createClirefLookup", () => {
     expect(found("add", "mode")).toBeNull();
     expect(found("add", "twice")).toBeNull();
     expect(found("add", "new-in-26")).toBeNull();
+  });
+
+  test("text listed for another type is not borrowed, even if a blank row has the right one", () => {
+    expect(found("add", "chip")).toBeNull();
+  });
+
+  test("a sparse new default tree does not hide text in the tree before it", () => {
+    const sparse = createDb(":memory:", [
+      ...FIELDS,
+      ["7.27", "ip/pool", "ranges", "string", ""],
+      ["7.27", "ip/pool", "next-pool", "string", "Only in 7.27."],
+      ["7.27", "ip/pool", "mode", "enum (a)", "Mode in 7.27."],
+    ], [["7.25", "7.25/", 0], ["7.26", "7.26/", 0], ["7.27", "", 1]]);
+    const hit = (name: string) => createClirefLookup(sparse, "7.25.2").lookup("ip/pool", "add", name);
+    expect(hit("ranges")?.manualVersion).toBe("7.26");
+    expect(hit("next-pool")?.manualVersion).toBe("7.27");
+    expect(hit("mode")?.text).toBe("Mode in 7.27.");
+    // A 7.26 schema never reads the older 7.25 tree.
+    expect(createClirefLookup(sparse, "7.26.1").lookup("ip/pool", "add", "interval")).toBeNull();
+  });
+
+  test("tells schemas older than every tree apart", () => {
+    const predates = (version: string) => createClirefLookup(db, version).predatesTrees;
+    expect(predates("7.12.2")).toBe(true);
+    expect(predates("7.25beta3")).toBe(false);
+    expect(predates("7.27beta1")).toBe(false);
+    expect(predates("")).toBe(false);
   });
 
   test("generic commands do not get menu properties, reset does", () => {
@@ -413,9 +452,13 @@ describe("enrich-openapi.ts run", () => {
   });
 
   const property = (description?: string) => ({ type: "string", ...(description && { description }) });
-  const withArg = (name: string) => ({
+  const withArg = (...names: string[]) => ({
     requestBody: {
-      content: { "application/json": { schema: { type: "object", properties: { [name]: property() } } } },
+      content: {
+        "application/json": {
+          schema: { type: "object", properties: Object.fromEntries(names.map((name) => [name, property()])) },
+        },
+      },
     },
     responses: {},
   });
@@ -447,12 +490,12 @@ describe("enrich-openapi.ts run", () => {
           responses: {},
         },
       },
-      "/ip/pool/print": { post: withArg("next-pool") },
+      "/ip/pool/print": { post: withArg("next-pool", "detail") },
       "/ip/pool/monitor": { post: withArg("next-pool") },
     },
   };
 
-  async function run(name: string, fields: Field[], flags: string[] = []) {
+  async function run(name: string, fields: Field[], flags: string[] = [], document: object = schema) {
     const dbPath = join(dir, `${name}.db`);
     const input = join(dir, `${name}.json`);
     const db = createDb(dbPath, fields);
@@ -460,8 +503,9 @@ describe("enrich-openapi.ts run", () => {
     db.run("INSERT INTO commands VALUES ('/ip/pool', 'dir', 1)");
     db.run("INSERT INTO properties VALUES (1, 'name', NULL, NULL, 'Prose name.', NULL, 0)");
     db.run("INSERT INTO properties VALUES (1, 'next-pool', NULL, NULL, 'Prose next pool.', NULL, 1)");
+    db.run("INSERT INTO properties VALUES (1, 'detail', NULL, NULL, 'Prose detail.', 'print parameters', 2)");
     db.close();
-    await Bun.write(input, JSON.stringify(schema));
+    await Bun.write(input, JSON.stringify(document));
     const proc = Bun.spawnSync([
       process.execPath, join(import.meta.dir, "enrich-openapi.ts"), "--openapi", input, "--db", dbPath, ...flags,
     ]);
@@ -485,12 +529,13 @@ describe("enrich-openapi.ts run", () => {
     expect(put.externalDocs.url).toBe("https://manual.mikrotik.com/docs/ip-pools/");
   });
 
-  test("prose describes a generic command's arguments, but not those of print", async () => {
+  test("prose describes print's arguments only from a section about print", async () => {
     const { output } = await run("generic", FIELDS);
-    const arg = (path: string) =>
-      output.paths[path].post.requestBody.content["application/json"].schema.properties["next-pool"];
-    expect(arg("/ip/pool/monitor").description).toStartWith("Prose next pool.");
-    expect(arg("/ip/pool/print").description).toBeUndefined();
+    const args = (path: string) =>
+      output.paths[path].post.requestBody.content["application/json"].schema.properties;
+    expect(args("/ip/pool/monitor")["next-pool"].description).toStartWith("Prose next pool.");
+    expect(args("/ip/pool/print")["next-pool"].description).toBeUndefined();
+    expect(args("/ip/pool/print").detail.description).toStartWith("Prose detail.");
   });
 
   test("a collapse in descriptions fails the run and writes nothing", async () => {
@@ -499,6 +544,13 @@ describe("enrich-openapi.ts run", () => {
     expect(code).toBe(2);
     expect(stderr).toContain("eligible args with a description: 2/3 (66.7%), the floor is 75.0%");
     expect(output).toEqual(schema);
+  });
+
+  test("a schema older than every tree gets the lower floor", async () => {
+    // 2 of 3 is 66.7%: under the normal floor, over the one for old schemas.
+    const blanked = FIELDS.map(([version, path, name, type]): Field => [version, path, name, type, ""]);
+    const old = { ...schema, info: { title: "t", version: "7.12.2" } };
+    expect((await run("old", blanked, [], old)).code).toBe(0);
   });
 
   test("the floors can be turned off, and a bad value is refused", async () => {

@@ -7,8 +7,8 @@
  * - Argument descriptions, from the first of these that has text:
  *     1. the CLI Reference tree of the schema's own RouterOS minor version
  *        (cliref_* tables), or the nearest tree if there is none for it
- *     2. the default (newest) CLI Reference tree, where the first tree has the field but
- *        no text for it, and its type is the same in both
+ *     2. newer CLI Reference trees, the default (newest) first, where the first tree has
+ *        the field but no text for it, and its type is the same in both
  *     3. property tables in the manual's prose pages (properties table)
  *   Text from a manual of another minor version ends with a note naming it.
  *
@@ -113,17 +113,36 @@ export const CMD_NAMES = new Set([
 export const STANDARD_ARGS = new Set(["comment", "copy-from", "disabled", "numbers", "place-before"]);
 
 /**
+ * Commands that work the same in every menu. No menu page documents their arguments, so
+ * they don't count for the described floor. Not CMD_NAMES: that also holds commands with
+ * documented arguments of their own, such as `fetch` and `import`.
+ */
+export const GENERIC_COMMANDS = new Set([
+  "print", "export", "edit", "find", "monitor", "listen", "enable", "disable",
+  "comment", "move", "unset", "cancel", "reset-counters", "reset-counters-all",
+]);
+
+/**
  * Floors. Both denominators come from the schema alone, never from the rosetta DB, so
  * data that disappears there lowers the share instead of shrinking the denominator.
  *
- * Measured 2026-12-27 with rosetta v0.12.2 on every published schema (7.20.8 to 7.26rc4)
- * and on schemas generated from the 7.15 to 7.19.6 inspect.json files, base and extra:
- * 81.5% to 89.7% of eligible args described, 61.3% to 66.9% of operations with
- * externalDocs. The loss in #132 left about 2% described. Before lowering a floor, find
- * out where the text went.
+ * Measured 2026-12-27 with rosetta v0.12.2 on all 158 published schemas, base and extra
+ * (7.9 to 7.26rc4; from inspect.json where there is no openapi.json). 7.24 and newer, which
+ * have a CLI Reference tree: 83.7% to 89.2% of eligible args described. All: 61.3% to
+ * 66.9% of operations with externalDocs. The loss in #132 left about 2% described.
+ *
+ * These catch a broad loss, not one menu's: `fetch` is under 0.3% of the eligible args.
+ * Before lowering a floor, find out where the text went.
  */
 export const MIN_DESCRIBED_SHARE = 0.75;
 export const MIN_EXTERNAL_DOCS_SHARE = 0.5;
+
+/**
+ * The described floor for schemas older than every CLI Reference tree. Menus renamed or
+ * removed before the oldest tree are in no manual, so the share falls with age: 72.9%
+ * (7.12.2 extra) to 88.8% in the same measurement.
+ */
+export const MIN_DESCRIBED_SHARE_OLD = 0.65;
 
 /** Known abbreviation mappings (RouterOS path segment → common page title) */
 export const ABBREVIATIONS: Record<string, string[]> = {
@@ -284,17 +303,17 @@ export function operationTarget(oaPath: string, method: string): { menu: string;
 }
 
 /**
- * Whether a command's arguments are the menu's own properties. `reset` takes property
- * names; the other generic commands have arguments of their own (`print interval=` is a
- * refresh rate, not the `interval` of /system/scheduler).
+ * Whether a command's arguments are the menu's own properties, so the menu's field
+ * describes them. `reset` takes property names. Other commands may reuse a name with
+ * another meaning: `ssid` of /interface/wireless/wps-client filters access points.
  */
 export function takesMenuProperties(command: string): boolean {
-  return command === "reset" || !CMD_NAMES.has(command);
+  return command === "add" || command === "set" || command === "reset";
 }
 
 /** Whether an argument counts for the described floor. Must not depend on the DB. */
 export function isEligibleArg(command: string, name: string): boolean {
-  return takesMenuProperties(command) && !STANDARD_ARGS.has(name);
+  return !GENERIC_COMMANDS.has(command) && !STANDARD_ARGS.has(name);
 }
 
 /** "7.26rc4" → [7, 26]; null when there is no major.minor at the start */
@@ -343,9 +362,10 @@ export function absolutizeLinks(markdown: string, treeBaseUrl: string, pageUrl: 
 }
 
 interface ClirefField {
-  /** Distinct descriptions; more than one means the match is ambiguous */
-  texts: Set<string>;
+  /** Every type the field is listed with */
   types: Set<string>;
+  /** Distinct descriptions with the types they are listed for; several mean ambiguous */
+  texts: Map<string, Set<string>>;
 }
 
 /**
@@ -356,6 +376,17 @@ export function createClirefLookup(db: Database, rosVersion: string) {
   const trees = db.query("SELECT manual_version, base_url, is_default FROM cliref_trees").all() as ManualTree[];
   const ownTree = pickTree(trees, rosVersion);
   const defaultTree = pickTree(trees, "");
+  const ownMinor = parseMinor(ownTree.manual_version);
+  const wantedMinor = parseMinor(rosVersion);
+
+  /** Trees that may fill a blank: newer than ownTree, the default first, then newest first */
+  const newerTrees = trees
+    .flatMap((tree) => {
+      const minor = parseMinor(tree.manual_version);
+      return minor && ownMinor && compareMinor(minor, ownMinor) > 0 ? [{ tree, minor }] : [];
+    })
+    .sort((a, b) => b.tree.is_default - a.tree.is_default || compareMinor(b.minor, a.minor))
+    .map(({ tree }) => tree);
 
   function loadFields(tree: ManualTree): Map<string, ClirefField> {
     const rows = db.query(`
@@ -369,38 +400,49 @@ export function createClirefLookup(db: Database, rosVersion: string) {
     const fields = new Map<string, ClirefField>();
     for (const row of rows) {
       const key = `${row.path} ${row.name}`;
-      const field = fields.get(key) ?? { texts: new Set(), types: new Set() };
-      if (row.text) field.texts.add(absolutizeLinks(row.text, tree.base_url, row.url));
+      const field: ClirefField = fields.get(key) ?? { types: new Set(), texts: new Map() };
       field.types.add(row.type);
+      if (row.text) {
+        const text = absolutizeLinks(row.text, tree.base_url, row.url);
+        field.texts.set(text, (field.texts.get(text) ?? new Set()).add(row.type));
+      }
       fields.set(key, field);
     }
     return fields;
   }
 
   const ownFields = loadFields(ownTree);
-  const defaultFields = ownTree === defaultTree ? ownFields : loadFields(defaultTree);
-
-  function onlyText(field: ClirefField | undefined): string | null {
-    return field?.texts.size === 1 ? [...field.texts][0] : null;
-  }
+  const newer = newerTrees.map((tree) => ({ tree, fields: loadFields(tree) }));
 
   function lookupKey(key: string): ArgDescription | null {
     const own = ownFields.get(key);
-    const ownText = onlyText(own);
-    if (ownText) return { text: ownText, manualVersion: ownTree.manual_version, source: "cliref" };
-
+    if (!own) return null;
+    if (own.texts.size > 0) {
+      const [text] = own.texts.keys();
+      return own.texts.size === 1 ? { text, manualVersion: ownTree.manual_version, source: "cliref" } : null;
+    }
     // Newer text only fills a field this tree has but leaves blank. A changed type (often
     // new enum values) means the newer text may not fit.
-    const newer = defaultFields.get(key);
-    const newerText = onlyText(newer);
-    if (!own || own.texts.size > 0 || !newer || !newerText) return null;
-    if (![...own.types].every((t) => newer.types.has(t))) return null;
-    return { text: newerText, manualVersion: defaultTree.manual_version, source: "cliref" };
+    for (const { tree, fields } of newer) {
+      const texts = fields.get(key)?.texts;
+      if (texts?.size !== 1) continue;
+      const [[text, types]] = texts;
+      if ([...own.types].every((t) => types.has(t))) {
+        return { text, manualVersion: tree.manual_version, source: "cliref" };
+      }
+    }
+    return null;
   }
 
   return {
     ownTree,
+    newerTrees,
     defaultTree,
+    /** The schema's version is older than every tree, so ownTree is only the nearest one */
+    predatesTrees: !!wantedMinor && trees.every((t) => {
+      const minor = parseMinor(t.manual_version);
+      return !minor || compareMinor(wantedMinor, minor) < 0;
+    }),
     lookup(menu: string, command: string, name: string): ArgDescription | null {
       const commandPath = menu ? `${menu}/${command}` : command;
       return (
@@ -460,7 +502,7 @@ async function main() {
       output: { type: "string" },
       "dry-run": { type: "boolean", default: false },
       "min-confidence": { type: "string", default: "medium" },
-      "min-described": { type: "string", default: String(MIN_DESCRIBED_SHARE) },
+      "min-described": { type: "string" },
       "min-external-docs": { type: "string", default: String(MIN_EXTERNAL_DOCS_SHARE) },
     },
   });
@@ -475,9 +517,9 @@ async function main() {
   const outputPath = args.output || openapiPath;
   const dryRun = args["dry-run"] ?? false;
   const minConfidence = args["min-confidence"] as "high" | "medium" | "low";
-  const minDescribed = Number(args["min-described"]);
+  const minDescribedArg = args["min-described"] === undefined ? undefined : Number(args["min-described"]);
   const minExternalDocs = Number(args["min-external-docs"]);
-  if (![minDescribed, minExternalDocs].every((n) => n >= 0 && n <= 1)) {
+  if (![minDescribedArg ?? 0, minExternalDocs].every((n) => n >= 0 && n <= 1)) {
     console.error("--min-described and --min-external-docs take a share from 0 to 1");
     process.exit(1);
   }
@@ -498,6 +540,7 @@ async function main() {
   const db = new Database(dbPath, { readonly: true });
   const rosVersion = String(schema.info?.version ?? "");
   const cliref = createClirefLookup(db, rosVersion);
+  const minDescribed = minDescribedArg ?? (cliref.predatesTrees ? MIN_DESCRIBED_SHARE_OLD : MIN_DESCRIBED_SHARE);
   const schemaMinor = parseMinor(rosVersion)?.join(".");
 
   // ── Prepared statements ────────────────────────────────────────────────
@@ -540,6 +583,16 @@ async function main() {
     SELECT name, type, default_val, description, section
     FROM properties
     WHERE page_id = ? AND LOWER(name) = LOWER(?)
+    ORDER BY sort_order
+    LIMIT 1
+  `);
+
+  // `print` has its own arguments, in a section such as "print parameters". Elsewhere on
+  // the page a matching name is a property: `interval` of a scheduler, not of `print`.
+  const stmtPrintProperty = db.prepare(`
+    SELECT name, type, default_val, description, section
+    FROM properties
+    WHERE page_id = ? AND LOWER(name) = LOWER(?) AND LOWER(section) LIKE 'print %'
     ORDER BY sort_order
     LIMIT 1
   `);
@@ -689,10 +742,9 @@ async function main() {
   function describeArg(ctx: ArgContext, name: string): ArgDescription | null {
     const fromCliref = cliref.lookup(ctx.menu, ctx.command, name);
     if (fromCliref) return fromCliref;
-    // Prose is keyed by page, not menu, and also covers commands such as `monitor`. The
-    // arguments of `print` are never in it, only properties that share a name with them.
-    if (!ctx.page || ctx.command === "print") return null;
-    const prop = stmtProperty.get(ctx.page.page_id, name) as PropertyInfo | null;
+    if (!ctx.page) return null;
+    const stmt = ctx.command === "print" ? stmtPrintProperty : stmtProperty;
+    const prop = stmt.get(ctx.page.page_id, name) as PropertyInfo | null;
     if (!prop?.description) return null;
     // rosetta reads prose pages from the default manual only.
     return { text: prop.description, manualVersion: cliref.defaultTree.manual_version, source: "prose" };
@@ -828,7 +880,7 @@ async function main() {
   console.log(`Input:  ${openapiPath}`);
   console.log(`DB:     ${dbPath}`);
   console.log(`Output: ${dryRun ? "(dry run)" : outputPath}`);
-  console.log(`RouterOS: ${rosVersion || "(unknown)"}; CLI Reference: ${cliref.ownTree.manual_version}, then ${cliref.defaultTree.manual_version}`);
+  console.log(`RouterOS: ${rosVersion || "(unknown)"}; CLI Reference: ${[cliref.ownTree, ...cliref.newerTrees].map((t) => t.manual_version).join(", then ")}`);
   console.log(`Min confidence: ${minConfidence}\n`);
 
   console.log("Paths:");

@@ -349,21 +349,23 @@ rosetta's latest release. It fills argument descriptions and `externalDocs`, and
   `pages`, `properties`, and `commands` (`page_id` picks the `externalDocs` page). Don't add a
   dependency on other tables; `command_versions` in particular changes shape between DB versions.
 - **Description order.** (1) the CLI Reference tree for the schema's minor version (betas and RCs
-  too), the next newer tree if it has none, so 7.23 and older read the oldest tree; (2) the default
-  (newest) tree, only where the first tree has the field, left it blank, and the type is the same;
-  (3) prose `properties` of the matched manual page. In a tree, the command's own field
-  (`ip/pool/check`) comes before the menu's (`ip/pool`). Two different texts for one field count as none.
+  too), the next newer tree if it has none, so 7.23 and older read the oldest tree; (2) newer trees,
+  the default (newest) first, only where the first tree has the field, left it blank, and the text is
+  listed for the same type; (3) prose `properties` of the matched manual page. Two different texts for
+  one field count as none.
 - **Version note.** Text from a manual of another minor version ends with
   `_From the RouterOS 7.26 manual._`. No note means the manual matches the schema.
-- **Generic commands** (`print`, `export`, `monitor`, ... in `CMD_NAMES`, except `reset`) don't take
-  the menu's descriptions: `print interval=` is a refresh rate, not a property of the menu. Prose is
-  keyed by page and documents some of these commands, so there only `print` is skipped.
+- **Commands and menus.** Only `add`, `set` and `reset` take the menu's field descriptions. Any other
+  command uses its own entry: `ssid` of `/interface/wireless/wps-client` is a filter, not the
+  interface's setting. Prose is keyed by page, so `print` takes it only from a `print ...` section.
 - **Floors.** The run exits 2 and writes nothing, so the build fails before publishing, when fewer
-  than `MIN_DESCRIBED_SHARE` of the eligible arguments have a description or fewer than
+  than `MIN_DESCRIBED_SHARE` of the eligible arguments have a description
+  (`MIN_DESCRIBED_SHARE_OLD` for schemas older than every tree) or fewer than
   `MIN_EXTERNAL_DOCS_SHARE` of the operations have `externalDocs`. Which arguments are eligible
   depends on the schema only (`isEligibleArg`): keep it that way, or lost DB rows shrink the
-  denominator and hide the loss, as in #132. On a failure, compare the DB with the previous rosetta
-  release (`--dry-run` with each) before touching a floor.
+  denominator and hide the loss, as in #132. The floors catch a broad loss, not one menu's. On a
+  failure, compare the DB with the previous rosetta release (`--dry-run` with each) before touching
+  a floor.
 - **Re-enriching a published version** means dispatching its build workflow. Running the script on a
   published `openapi.json` puts new text in front of the descriptions already there.
 
