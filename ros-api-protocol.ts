@@ -232,6 +232,7 @@ class RosAPI {
 
   private async _doConnect(): Promise<void> {
     const self = this;
+    this.recvBuf = new Uint8Array(0); // never carry bytes over from a previous connection
     const readyPromise = Promise.withResolvers<void>();
     // Prevent unhandled rejection if Bun.connect() rejects before readyPromise is awaited
     readyPromise.promise.catch(() => {});
@@ -501,6 +502,9 @@ class RosAPI {
 
   private _parseSentences(): void {
     let offset = 0;
+    // Only bytes of COMPLETE sentences may be discarded: `words` is local, so an
+    // in-progress sentence must be re-parsed from its first word once the rest arrives.
+    let sentenceStart = 0;
     const words: string[] = [];
 
     while (offset < this.recvBuf.length) {
@@ -516,6 +520,7 @@ class RosAPI {
           words.length = 0;
         }
         offset += prefixLen;
+        sentenceStart = offset;
         continue;
       }
 
@@ -530,8 +535,8 @@ class RosAPI {
     }
 
     // Keep unprocessed bytes
-    if (offset > 0) {
-      this.recvBuf = this.recvBuf.slice(offset);
+    if (sentenceStart > 0) {
+      this.recvBuf = this.recvBuf.slice(sentenceStart);
     }
   }
 
@@ -618,6 +623,9 @@ class RosAPI {
   // ── Connection event handlers ──
 
   private _onClose(): void {
+    // Bytes of an unfinished sentence belong to the dead connection; drop them so a
+    // reconnect parses its own replies from a clean buffer.
+    this.recvBuf = new Uint8Array(0);
     const err = new RosError("Connection closed", RosErrorCode.CONNRESET);
     for (const [tag, cmd] of this.pending) {
       cmd.reject(err);
