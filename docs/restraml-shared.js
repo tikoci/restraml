@@ -90,7 +90,12 @@ function compareVersions(a, b) {
     if (va.major !== vb.major) return vb.major - va.major
     if (va.minor !== vb.minor) return vb.minor - va.minor
     if (va.patch !== vb.patch) return vb.patch - va.patch
-    // Stable (preNum=Infinity) sorts before pre-releases
+    // Stage rank: beta < rc < release (stable). Rank stage before preNum so
+    // 7.25rc3 sorts above 7.25beta5 even when the beta number is larger.
+    const stageRank = { beta: 0, rc: 1, '': 2 }
+    const sa = stageRank[va.pre] ?? 0
+    const sb = stageRank[vb.pre] ?? 0
+    if (sa !== sb) return sb - sa
     if (va.preNum !== vb.preNum) return vb.preNum - va.preNum
     return 0
 }
