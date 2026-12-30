@@ -63,6 +63,41 @@ describe("version primitives parity", () => {
     expect(mjs.isVersionDir("unknown")).toBe(false);
   });
 
+  test("compareVersions ranks beta < rc < release (absolute order)", async () => {
+    const mjsSrc = await Bun.file("scripts/build-docs-index.mjs").text();
+    const sharedSrc = await Bun.file("docs/restraml-shared.js").text();
+    const mjs = loadMjsPrimitives(mjsSrc);
+    const shared = loadSharedPrimitives(sharedSrc);
+
+    // Ascending chain using sign of compareVersions (descending comparator):
+    // older vs newer must be > 0 so newer sorts first.
+    const ascending = [
+      ["7.9", "7.10"],
+      ["7.24beta2", "7.24beta10"],
+      ["7.24beta10", "7.24rc1"],
+      ["7.24rc1", "7.24"],
+      ["7.24", "7.24.1"],
+      ["7.25beta5", "7.25rc3"],
+      ["7.25beta3", "7.25rc3"],
+      ["7.25rc3", "7.25"],
+    ] as const;
+
+    for (const [older, newer] of ascending) {
+      expect(Math.sign(mjs.compareVersions(older, newer)), `mjs ${older} < ${newer}`).toBe(1);
+      expect(Math.sign(shared.compareVersions(older, newer)), `shared ${older} < ${newer}`).toBe(1);
+      expect(Math.sign(mjs.compareVersions(newer, older)), `mjs ${newer} > ${older}`).toBe(-1);
+      expect(Math.sign(shared.compareVersions(newer, older)), `shared ${newer} > ${older}`).toBe(-1);
+    }
+
+    expect(mjs.compareVersions("7.22", "7.22.0")).toBe(0);
+    expect(shared.compareVersions("7.22", "7.22.0")).toBe(0);
+
+    const dropdown = ["7.25", "7.25beta5", "7.25beta4", "7.25beta3", "7.25rc3", "7.25rc2", "7.25rc1"];
+    const expected = ["7.25", "7.25rc3", "7.25rc2", "7.25rc1", "7.25beta5", "7.25beta4", "7.25beta3"];
+    expect([...dropdown].sort(mjs.compareVersions)).toEqual(expected);
+    expect([...dropdown].sort(shared.compareVersions)).toEqual(expected);
+  });
+
   test("build-docs-index: versions[] lists real versions only, latestVersion resolves, openapi discovery works", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "restraml-versions-"));
     try {
